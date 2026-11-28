@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1420">
+<title>ビル街チェイス</title>
+<style>
+  :root{--bg:#0f1420;--panel:#1a2130;--text:#e8ecf3;--sub:#9aa6ba;--accent:#ffcc4d;--police:#4da3ff;--thief:#ff6b6b}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
+  #app{max-width:520px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 14px 24px;display:flex;flex-direction:column;gap:10px;min-height:100vh}
+  header{display:flex;align-items:center;justify-content:space-between}
+  h1{font-size:18px;margin:0;letter-spacing:.05em}
+  .btn{background:var(--panel);color:var(--text);border:1px solid #2e384c;border-radius:10px;padding:9px 14px;font-size:14px;cursor:pointer}
+  .btn.primary{background:var(--accent);color:#1a1a1a;border-color:var(--accent);font-weight:700}
+  .btn.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  #rounds{display:flex;gap:4px;align-items:center}
+  #rounds .lbl{font-size:12px;color:var(--sub);margin-right:6px;white-space:nowrap}
+  #rounds .p{flex:1;height:8px;border-radius:4px;background:#2a3140}
+  #rounds .p.done{background:#55617a}
+  #rounds .p.now{background:var(--accent)}
+  #status{background:var(--panel);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.5;min-height:44px}
+  #status b.po{color:var(--police)} #status b.th{color:var(--thief)}
+  svg{width:100%;height:auto;display:block;touch-action:manipulation;user-select:none}
+  .lane{stroke:#d4d7dc;stroke-width:1.5;stroke-dasharray:5 6}
+  .top{transition:transform .4s cubic-bezier(.2,.8,.3,1.2),opacity .4s}
+  .top.up{transform:translateY(-22px);opacity:.3}
+  .tgt{cursor:pointer}
+  .ring{fill:none;stroke:var(--accent);stroke-width:3;animation:pulse 1.2s infinite}
+  .xt{fill:var(--accent);opacity:.9;cursor:pointer;animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{opacity:.45}}
+  #legend{display:flex;gap:14px;font-size:12px;color:var(--sub);flex-wrap:wrap}
+  #legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  #status small{display:block;color:var(--sub);font-size:12px;margin-top:2px}
+  #controls{display:flex;gap:8px;flex-wrap:wrap}
+  .overlay{position:fixed;inset:0;background:rgba(8,11,18,.94);display:flex;align-items:center;justify-content:center;padding:20px;z-index:10;overflow:auto}
+  .overlay.hidden{display:none}
+  .card{background:var(--panel);border-radius:16px;padding:20px;max-width:440px;width:100%;display:flex;flex-direction:column;gap:12px}
+  .card h2{margin:0;font-size:20px}
+  .card p{margin:0;color:var(--sub);font-size:14px;line-height:1.6}
+  .opts{display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;gap:8px;align-items:center}
+  .row span{font-size:14px;color:var(--sub);margin-right:4px}
+  details{font-size:13px;color:var(--sub);line-height:1.7}
+  details summary{cursor:pointer;color:var(--text)}
+  details ul{padding-left:18px;margin:6px 0}
+  .big{font-size:44px;text-align:center}
+</style>
+</head>
+<body>
+<div id="app">
+  <header><h1>🏙️ ビル街チェイス</h1><button class="btn" id="menuBtn">メニュー</button></header>
+  <div id="rounds"></div>
+  <div id="status"></div>
+  <svg id="board" viewBox="-24 -46 348 370"></svg>
+  <div id="legend"><span><i style="background:#c3cad8"></i>痕跡</span><span><i style="background:#ff9f1c"></i>スタート地点</span><span><i style="background:#c77dff"></i>6ラウンド目</span></div>
+  <div id="controls"></div>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <h2>🏙️ ビル街チェイス</h2>
+    <p>ビルの下に隠れた泥棒の車を、警察のヘリが11ラウンド以内に見つけ出す推理ゲーム。</p>
+    <div class="opts" id="modeOpts">
+      <button class="btn sel" data-mode="police">🚁 警察でプレイ（相手：CPUの泥棒）</button>
+      <button class="btn" data-mode="thief">🚗 泥棒でプレイ（相手：CPUの警察）</button>
+      <button class="btn" data-mode="pvp">👥 みんなで対戦（1台を回して遊ぶ）</button>
+    </div>
+    <button class="btn primary" id="startBtn">スタート</button>
+    <details>
+      <summary>ルール</summary>
+      <ul>
+        <li>5×5のビルが並ぶ街。泥棒はどこか1つのビルの下に車を隠す。</li>
+        <li>泥棒の番：警察は目を閉じ、泥棒は上下左右どれかの隣のビルへ<b>必ず</b>移動する。一度通ったビルには戻れない。動けなくなったら泥棒の負け。</li>
+        <li>車は通ったビルの下に痕跡を残す。スタート地点はオレンジ、6ラウンド目にいたビルは紫の痕跡になる。</li>
+        <li>警察の番：ヘリ3機それぞれが「隣の交差点へ移動」か「隣接するビル1つを持ち上げて調べる」のどちらか1つ。調べたビルに痕跡があれば見つかり、その後も表示される。</li>
+        <li>11ラウンド以内に見つければ警察の勝ち。逃げ切れば泥棒の勝ち。</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<div id="pass" class="overlay hidden">
+  <div class="card">
+    <div class="big" id="passIcon"></div>
+    <h2 id="passTitle"></h2>
+    <p id="passText"></p>
+    <button class="btn primary" id="passBtn">準備OK</button>
+  </div>
+</div>
+
+<script>
+const N=5, CELL=60, MAXR=11, HELIS=3;
+const $=id=>document.getElementById(id);
+const key=(r,c)=>r*N+c;
+const RC=k=>[Math.floor(k/N),k%N];
+const inB=(r,c)=>r>=0&&c>=0&&r<N&&c<N;
+const sleep=ms=>new Promise(res=>setTimeout(res,ms));
+const bNeighbors=(r,c)=>[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([a,b])=>inB(a,b));
+const NB=[...Array(N*N)].map((_,k)=>bNeighbors(...RC(k)).map(([r,c])=>key(r,c)));
+const xNeighbors=(i,j)=>[[i-1,j],[i+1,j],[i,j-1],[i,j+1]].filter(([a,b])=>a>=0&&b>=0&&a<=N&&b<=N);
+const xBuildings=(i,j)=>[[i-1,j-1],[i-1,j],[i,j-1],[i,j]].filter(([a,b])=>inB(a,b));
+const distXB=(i,j,r,c)=>Math.min(...[[r,c],[r,c+1],[r+1,c],[r+1,c+1]].map(([a,b])=>Math.abs(i-a)+Math.abs(j-b)));
+const COLORS=['#24366b'];
+const TRAIL={normal:{c:'#c3cad8',t:''},start:{c:'#ff9f1c',t:'S'},six:{c:'#c77dff',t:'6'}};
+const TRAIL_NAME={normal:'痕跡',start:'スタート地点の痕跡',six:'6ラウンド目の痕跡'};
+
+let S=null, gameId=0, menuMode='police';
+const policeHuman=()=>S.mode!=='thief';
+const thiefHuman=()=>S.mode!=='police';
+const heliAt=(i,j)=>S.helis.findIndex(h=>h.i===i&&h.j===j);
+
+/* ---------- 泥棒の可能性（経路を考慮した推理） ---------- */
+// 状態 = (通ったビルの集合, 現在地, スタート地点, 6ラウンド目の位置) を数値1つに詰める
+const enc=(m,cur,st,six)=>((m*25+cur)*25+st)*26+(six+1);
+const dec=k=>{const six=k%26-1;k=Math.floor(k/26);const st=k%25;k=Math.floor(k/25);const cur=k%25;return [Math.floor(k/25),cur,st,six];};
+function initStates(){S.states=new Set();for(let s=0;s<N*N;s++)S.states.add(enc(1<<s,s,s,-1));}
+function extendStates(round){
+  const nx=new Set();
+  S.states.forEach(k=>{const [m,cur,st,six]=dec(k);
+    NB[cur].forEach(n=>{if(!((m>>n)&1))nx.add(enc(m|(1<<n),n,st,round===6?n:six));});});
+  S.states=nx;
+}
+function filterStates(b,res){
+  const nx=new Set();
+  S.states.forEach(k=>{const [m,cur,st,six]=dec(k);let ok;
+    if(res==='none')ok=!((m>>b)&1);
+    else if(res==='start')ok=st===b&&cur!==b;
+    else if(res==='six')ok=six===b&&cur!==b;
+    else ok=((m>>b)&1)&&cur!==b&&st!==b&&six!==b;
+    if(ok)nx.add(k);});
+  S.states=nx;
+}
+function counts(){const a=new Array(N*N).fill(0);S.states.forEach(k=>a[dec(k)[1]]++);return a;}
+
+/* ---------- 進行 ---------- */
+function newGame(mode){
+  gameId++;
+  S={id:gameId,mode,helis:[],thief:null,trail:new Map(),revealed:new Map(),round:1,phase:'setupHeli',
+     lifted:new Map(),justLifted:null,sel:null,hint:false,busy:false,passing:false,winner:null,reason:'',log:''};
+  initStates();
+  $('menu').classList.add('hidden');
+  if(!policeHuman()){
+    [[1,1],[2,4],[4,2]].forEach(([i,j])=>S.helis.push({i,j,acted:false}));
+    goThiefHide();
+  } else render();
+}
+function showPass(icon,title,text){
+  S.passing=true; render();
+  $('passIcon').textContent=icon; $('passTitle').textContent=title; $('passText').textContent=text;
+  $('pass').classList.remove('hidden');
+}
+$('passBtn').onclick=()=>{$('pass').classList.add('hidden'); S.passing=false; render();};
+
+function setThief(r,c){
+  const k=key(r,c);
+  S.thief={r,c};
+  S.trail.set(k,S.round===1?'start':S.round===6?'six':'normal');
+}
+function freeMoves(){return bNeighbors(S.thief.r,S.thief.c).filter(([r,c])=>!S.trail.has(key(r,c)));}
+
+function goThiefHide(){
+  S.phase='thiefHide';
+  if(thiefHuman()){
+    if(S.mode==='pvp') showPass('🚗','泥棒の番','警察役は目を閉じてください。泥棒役に端末を渡しましょう。');
+    else render();
+  } else { cpuHide(); goPolice(); }
+}
+function goPolice(){
+  S.phase='police'; S.lifted.clear(); S.helis.forEach(h=>h.acted=false); S.sel=null; S.log='';
+  if(policeHuman()){
+    S.sel=0;
+    if(S.mode==='pvp') showPass('🚁','警察の番',`ラウンド ${S.round}/${MAXR}。警察役に端末を渡しましょう。`);
+    else render();
+  } else cpuPoliceTurn();
+}
+function goThiefMove(){
+  S.lifted.clear();
+  if(!freeMoves().length){endGame('police','stuck');return;}
+  S.phase='thiefMove';
+  extendStates(S.round);
+  if(thiefHuman()){
+    if(S.mode==='pvp') showPass('🚗','泥棒の番','警察役は目を閉じてください。泥棒役に端末を渡しましょう。');
+    else render();
+  } else { cpuThiefMove(); goPolice(); }
+}
+function doSearch(idx,r,c){
+  const k=key(r,c), found=S.thief.r===r&&S.thief.c===c;
+  S.helis[idx].acted=true; S.justLifted=k;
+  if(found){S.lifted.set(k,'car');endGame('police','found');return;}
+  const tr=S.trail.get(k)||'none';
+  S.lifted.set(k,tr);
+  if(tr!=='none')S.revealed.set(k,tr);
+  filterStates(k,tr);
+  S.log=`ヘリ${idx+1}：${tr==='none'?'何もなし':TRAIL_NAME[tr]+'を発見！'}`;
+}
+function afterPoliceAction(){
+  if(S.phase==='over'){render();return;}
+  const nx=S.helis.findIndex(h=>!h.acted);
+  S.sel=nx<0?null:nx; render();
+  if(nx<0){ S.busy=true; const g=S.id; setTimeout(()=>{ if(S.id!==g)return; S.busy=false; endPoliceTurn(); },1100); }
+}
+function endPoliceTurn(){
+  if(S.phase==='over')return;
+  if(S.round>=MAXR){endGame('thief','escaped');return;}
+  S.round++; goThiefMove();
+}
+function endGame(w,reason){S.phase='over';S.winner=w;S.reason=reason;S.sel=null;render();}
+
+/* ---------- CPU ---------- */
+function riskOf(r,c){let a=0,b=0;S.helis.forEach(h=>{const d=distXB(h.i,h.j,r,c);if(d===0)a++;else if(d===1)b++;});return a*10+b*2+Math.random()*1.5;}
+function bestBy(list,f){let best=null,bv=Infinity;list.forEach(x=>{const v=f(x);if(v<bv){bv=v;best=x;}});return best;}
+function canGo(k,mask,depth){ // depth手ぶん進める道があるか
+  if(depth<=0)return true;
+  return NB[k].some(n=>!((mask>>n)&1)&&canGo(n,mask|(1<<n),depth-1));
+}
+function cpuHide(){const all=[];for(let r=0;r<N;r++)for(let c=0;c<N;c++)all.push([r,c]);const [r,c]=bestBy(all,([r,c])=>riskOf(r,c));setThief(r,c);}
+function cpuThiefMove(){
+  let mask=0;S.trail.forEach((_,k)=>mask|=1<<k);
+  const left=MAXR-S.round;
+  const [r,c]=bestBy(freeMoves(),([r,c])=>{const k=key(r,c);return riskOf(r,c)+(canGo(k,mask|(1<<k),left)?0:40);});
+  setThief(r,c);
+}
+async function cpuPoliceTurn(){
+  const g=S.id; S.busy=true; render(); await sleep(700); if(S.id!==g)return;
+  for(let idx=0;idx<S.helis.length;idx++){
+    const h=S.helis[idx]; S.sel=idx;
+    const cnt=counts(), total=cnt.reduce((a,b)=>a+b,0)||1;
+    const adj=xBuildings(h.i,h.j).filter(([r,c])=>cnt[key(r,c)]>0&&!S.lifted.has(key(r,c)));
+    if(adj.length){
+      const [r,c]=bestBy(adj,([r,c])=>-cnt[key(r,c)]-Math.random()*.5);
+      doSearch(idx,r,c);
+    } else {
+      const opts=xNeighbors(h.i,h.j).filter(([i,j])=>heliAt(i,j)<0);
+      if(opts.length){
+        const [i,j]=bestBy(opts,([i,j])=>{
+          let e=0;cnt.forEach((v,k)=>{if(v)e+=v*distXB(i,j,...RC(k));});
+          const crowd=S.helis.filter((o,oi)=>oi!==idx&&Math.abs(o.i-i)+Math.abs(o.j-j)<=1).length;
+          return e/total+crowd*.6+Math.random()*.2;});
+        h.i=i;h.j=j;
+      }
+      h.acted=true; S.log=`ヘリ${idx+1}：移動`;
+    }
+    render(); await sleep(900); if(S.id!==g)return;
+    if(S.phase==='over'){S.busy=false;render();return;}
+  }
+  S.sel=null; S.busy=false; endPoliceTurn();
+}
+
+/* ---------- 入力 ---------- */
+$('board').addEventListener('click',e=>{
+  const el=e.target.closest('[data-t]');
+  if(!el||!S||S.busy||S.passing||S.phase==='over')return;
+  const t=el.dataset.t;
+  if(S.phase==='setupHeli'){
+    if(t==='x'){const i=+el.dataset.i,j=+el.dataset.j; if(heliAt(i,j)<0){S.helis.push({i,j,acted:false}); if(S.helis.length===HELIS) goThiefHide(); else render();}}
+    return;
+  }
+  if(S.phase==='police'&&policeHuman()){
+    if(t==='h'){const k=+el.dataset.k; if(!S.helis[k].acted){S.sel=k;render();} return;}
+    if(S.sel==null)return;
+    const h=S.helis[S.sel];
+    if(t==='x'){const i=+el.dataset.i,j=+el.dataset.j;
+      if(xNeighbors(h.i,h.j).some(([a,b])=>a===i&&b===j)&&heliAt(i,j)<0){h.i=i;h.j=j;h.acted=true;S.log=`ヘリ${S.sel+1}：移動`;afterPoliceAction();}}
+    if(t==='b'){const r=+el.dataset.r,c=+el.dataset.c;
+      if(xBuildings(h.i,h.j).some(([a,b])=>a===r&&b===c)&&!S.lifted.has(key(r,c))){doSearch(S.sel,r,c);afterPoliceAction();}}
+    return;
+  }
+  if(thiefHuman()&&t==='b'){
+    const r=+el.dataset.r,c=+el.dataset.c;
+    if(S.phase==='thiefHide'){setThief(r,c);goPolice();}
+    else if(S.phase==='thiefMove'&&freeMoves().some(([a,b])=>a===r&&b===c)){setThief(r,c);goPolice();}
+  }
+});
+
+/* ---------- 描画 ---------- */
+function trailBadge(cx,cy,type,rad){
+  const t=TRAIL[type];
+  return `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="${t.c}" stroke="#0f1420" stroke-width="1.5"/>`+
+    (t.t?`<text x="${cx}" y="${cy+1}" font-size="${rad*1.1}" font-weight="700" fill="#1a1a1a" text-anchor="middle" dominant-baseline="central">${t.t}</text>`:'');
+}
+function render(){
+  if(!S)return;
+  const sel=S.sel!=null?S.helis[S.sel]:null;
+  const humanPoliceTurn=S.phase==='police'&&policeHuman()&&!S.busy&&!S.passing;
+  const moveT=new Set(), searchT=new Set(), thiefT=new Set();
+  if(humanPoliceTurn&&sel){
+    xNeighbors(sel.i,sel.j).forEach(([i,j])=>{if(heliAt(i,j)<0)moveT.add(i+','+j)});
+    xBuildings(sel.i,sel.j).forEach(([r,c])=>{if(!S.lifted.has(key(r,c)))searchT.add(key(r,c))});
+  }
+  if(thiefHuman()&&!S.passing){
+    if(S.phase==='thiefHide')for(let k=0;k<N*N;k++)thiefT.add(k);
+    if(S.phase==='thiefMove')freeMoves().forEach(([r,c])=>thiefT.add(key(r,c)));
+  }
+  const showCar=S.thief&&(S.phase==='over'||S.mode==='thief'||(S.mode==='pvp'&&!S.passing&&(S.phase==='thiefHide'||S.phase==='thiefMove')));
+  const showHint=S.hint&&policeHuman()&&S.phase==='police'&&!S.passing;
+  const cnt=showHint?counts():null;
+
+  let h=`<rect x="-24" y="-24" width="348" height="348" rx="14" fill="#8b9099"/>`;
+  for(let k=0;k<=N;k++)h+=`<line x1="${k*CELL}" y1="-16" x2="${k*CELL}" y2="316" class="lane"/><line x1="-16" y1="${k*CELL}" x2="316" y2="${k*CELL}" class="lane"/>`;
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+    const k=key(r,c),x=c*CELL+8,y=r*CELL+8,lf=S.lifted.get(k),col=COLORS[(r*7+c*3)%COLORS.length];
+    const tg=searchT.has(k)||thiefT.has(k);
+    h+=`<g data-t="b" data-r="${r}" data-c="${c}" class="${tg?'tgt':''}">`;
+    h+=`<rect x="${x}" y="${y}" width="44" height="44" rx="5" fill="#3b3f46"/>`;
+    if(lf==='car')h+=`<text x="${x+22}" y="${y+24}" font-size="24" text-anchor="middle" dominant-baseline="central">🚗</text>`;
+    else if(lf==='none')h+=`<text x="${x+22}" y="${y+24}" font-size="20" fill="#6b7489" text-anchor="middle" dominant-baseline="central">✕</text>`;
+    else if(lf)h+=trailBadge(x+22,y+24,lf,11);
+    const up=lf&&k!==S.justLifted?' up':'';
+    h+=`<g class="top${up}" data-k="${k}">`;
+    h+=`<rect x="${x}" y="${y+4}" width="44" height="40" rx="5" fill="${col}" style="filter:brightness(.6)"/>`;
+    h+=`<rect x="${x}" y="${y-3}" width="44" height="39" rx="5" fill="${col}"/>`;
+    const isCar=showCar&&S.thief.r===r&&S.thief.c===c;
+    const tr=S.revealed.get(k)||(showCar&&!isCar?S.trail.get(k):null);
+    if(tr&&!lf)h+=trailBadge(x+8,y+5,tr,7);
+    if(isCar&&!lf)h+=`<circle cx="${x+22}" cy="${y+16}" r="15" fill="#ff6b6b" opacity=".9"/><text x="${x+22}" y="${y+17}" font-size="18" text-anchor="middle" dominant-baseline="central">🚗</text>`;
+    if(showHint&&!lf&&cnt[k]>0)h+=`<circle cx="${x+36}" cy="${y+5}" r="7" fill="#ffcc4d"/><text x="${x+36}" y="${y+6}" font-size="10" font-weight="700" fill="#1a1a1a" text-anchor="middle" dominant-baseline="central">?</text>`;
+    h+=`</g>`;
+    if(tg)h+=`<rect x="${x-3}" y="${y-6}" width="50" height="53" rx="7" class="ring"/>`;
+    h+=`</g>`;
+  }
+  for(let i=0;i<=N;i++)for(let j=0;j<=N;j++){
+    const cx=j*CELL,cy=i*CELL;
+    const setup=S.phase==='setupHeli'&&heliAt(i,j)<0;
+    if(setup||moveT.has(i+','+j))h+=`<circle data-t="x" data-i="${i}" data-j="${j}" cx="${cx}" cy="${cy}" r="10" class="xt"/>`;
+    else h+=`<circle cx="${cx}" cy="${cy}" r="3" fill="#5f646c"/>`;
+  }
+  S.helis.forEach((hh,k)=>{
+    const cx=hh.j*CELL,cy=hh.i*CELL,isSel=S.sel===k&&S.phase==='police';
+    h+=`<g data-t="h" data-k="${k}" style="cursor:pointer" opacity="${hh.acted&&S.phase==='police'?.5:1}">`;
+    if(isSel)h+=`<circle cx="${cx}" cy="${cy}" r="19" class="ring"/>`;
+    h+=`<circle cx="${cx}" cy="${cy}" r="15" fill="#4da3ff" stroke="#0f1420" stroke-width="2"/>`;
+    h+=`<text x="${cx}" y="${cy+1}" font-size="16" text-anchor="middle" dominant-baseline="central">🚁</text>`;
+    h+=`<circle cx="${cx+11}" cy="${cy-11}" r="7" fill="#0f1420"/><text x="${cx+11}" y="${cy-10}" font-size="9" font-weight="700" fill="#fff" text-anchor="middle" dominant-baseline="central">${k+1}</text></g>`;
+  });
+  $('board').innerHTML=h;
+  if(S.justLifted!=null){const k=S.justLifted;S.justLifted=null;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{const el=document.querySelector(`.top[data-k="${k}"]`);if(el)el.classList.add('up');}));}
+
+  let rd=`<span class="lbl">ラウンド ${Math.min(S.round,MAXR)}/${MAXR}</span>`;
+  for(let i=1;i<=MAXR;i++)rd+=`<div class="p ${i<S.round?'done':i===S.round&&S.phase!=='setupHeli'?'now':''}"></div>`;
+  $('rounds').innerHTML=rd;
+
+  let st='';
+  const P='<b class="po">警察</b>',T='<b class="th">泥棒</b>';
+  if(S.passing)st='端末を交代しています…';
+  else if(S.phase==='setupHeli')st=`${P}：ヘリを置く交差点をタップ（あと${HELIS-S.helis.length}機）`;
+  else if(S.phase==='thiefHide')st=`${T}：車を隠すビルをタップ（ここがスタート地点）`;
+  else if(S.phase==='thiefMove')st=thiefHuman()?`${T}：まだ通っていない隣のビルへ移動${S.round===6?'（6ラウンド目：紫の痕跡が残る）':''}`:`${T}が移動中…`;
+  else if(S.phase==='police'){
+    if(!policeHuman())st=`${P}が捜索中…（あなたの車は🔴のビル）`;
+    else if(S.busy)st='このラウンドの捜索終了…';
+    else if(sel)st=`${P}：ヘリ${S.sel+1}を操作。光る交差点へ<b>移動</b>するか、光るビルを<b>調べる</b>。`;
+    else st=`${P}：動かすヘリをタップ`;
+  } else if(S.phase==='over'){
+    const youWin=(S.mode==='police'&&S.winner==='police')||(S.mode==='thief'&&S.winner==='thief');
+    const head=S.mode==='pvp'?(S.winner==='police'?'🚁 警察の勝ち！':'🚗 泥棒の勝ち！'):(youWin?'🎉 あなたの勝ち！':'😢 あなたの負け…');
+    const why={found:`ラウンド${S.round}で泥棒を発見。`,stuck:`ラウンド${S.round}、泥棒は動けるビルがなくなりました。`,escaped:'11ラウンド逃げ切りました。'}[S.reason];
+    st=`<b>${head}</b><br>${why}`;
+  }
+  if(S.log&&S.phase==='police'&&!S.passing)st+=`<small>${S.log}</small>`;
+  $('status').innerHTML=st;
+
+  let ct='';
+  if(S.phase==='over')ct+=`<button class="btn primary" id="againBtn">もう一度</button>`;
+  if(policeHuman()&&S.phase!=='over'&&S.phase!=='setupHeli')ct+=`<button class="btn ${S.hint?'sel':''}" id="hintBtn">泥棒がいるかもしれないビル：${S.hint?'表示中':'非表示'}</button>`;
+  $('controls').innerHTML=ct;
+  if($('againBtn'))$('againBtn').onclick=()=>newGame(S.mode);
+  if($('hintBtn'))$('hintBtn').onclick=()=>{S.hint=!S.hint;render();};
+}
+
+/* ---------- メニュー ---------- */
+document.querySelectorAll('#modeOpts .btn').forEach(b=>b.onclick=()=>{menuMode=b.dataset.mode;document.querySelectorAll('#modeOpts .btn').forEach(x=>x.classList.toggle('sel',x===b));});
+$('startBtn').onclick=()=>newGame(menuMode);
+$("menuBtn").onclick=()=>{gameId++; if(S){S.id=-1;S.busy=false;} $('pass').classList.add('hidden'); $('menu').classList.remove('hidden');};
+</script>
+</body>
+</html>
